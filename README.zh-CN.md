@@ -162,6 +162,8 @@ npx skills add xingkongliang/skills-manager
 
 Claude Code · Codex · Grok Build（原 Cursor）· GitHub Copilot · Gemini CLI · GitLab Duo · OpenCode · OpenClaw · Hermes Agent · OpenHands · Cline · Goose · Windsurf · Continue · Grok Build CLI · Antigravity · Qwen Code · ZCode · Crush · Kilo Code · Roo Code · Amp · Kiro CLI · Droid · TRAE IDE · Warp · Qoder · CodeBuddy · MiniMax Code · DimAgent
 
+此外还有一个 **Agent Skills (shared)** 目标，对应跨 Agent 通用的 `~/.agents/skills` 目录，Preset 可以直接部署到这里，不必依赖某个恰好会读取它的 Agent。
+
 **设置**页会列出全部，并优先展示在你机器上检测到的那些。你也可以在那里添加自定义工具，以相同方式管理其 Skills。
 
 ## 技术栈

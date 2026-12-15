@@ -1054,24 +1054,21 @@ pub fn default_tool_adapters() -> Vec<ToolAdapter> {
             project_relative_skills_dir: Some(".agents/skills".into()),
         },
         ToolAdapter {
-            // DimAgent's second user-level root is the shared `~/.agents/skills`
-            // directory (`DEFAULT_USER_DIR` in the bundled skill loader). This
-            // target exists so a preset can place a skill there too, alongside
-            // the `dimagent` target above; it uses the normal sync mode, so a
-            // symlink-mode install links the shared copy to the central library.
+            // The shared `~/.agents/skills` root is a cross-agent standard:
+            // DimAgent, Codex, Copilot, Cline, Warp and others all read it.
+            // Exposing it as its own target lets a preset deploy there; the
+            // normal sync mode applies, so a symlink-mode install links the
+            // shared copy to the central library.
             //
-            // It is a separate `(skill, tool)` target rather than a mirror of
-            // `dimagent`: removal, conflict checks and mode changes stay
-            // independent per directory. Any other agent reading `.agents/skills`
-            // (Cline, Warp, ...) shares the deployment through the usual
-            // shared-path handling.
-            key: "dimagent_shared".into(),
-            display_name: "DimAgent (shared)".into(),
+            // It is a regular `(skill, tool)` target, not a mirror of any one
+            // agent: removal, conflict checks and mode changes stay independent
+            // per directory, and the usual shared-path handling covers agents
+            // that read the same deployment.
+            key: "agents_shared".into(),
+            display_name: "Agent Skills (shared)".into(),
             relative_skills_dir: ".agents/skills".into(),
             relative_detect_dir: ".agents".into(),
-            // DimAgent users have `.dimcode` even before `.agents` exists, and
-            // the shared target is useful to them either way.
-            additional_detect_dirs: vec![".dimcode".into()],
+            additional_detect_dirs: vec![],
             additional_scan_dirs: vec![],
             override_skills_dir: None,
             category: ToolCategory::Coding,
@@ -1374,7 +1371,7 @@ mod tests {
         );
         assert_eq!(adapter.project_relative_skills_dir(), ".agents/skills");
         // On this target the shared root is discovery only; the separate
-        // `dimagent_shared` target below is the one that deploys into it.
+        // `agents_shared` target below is the one that deploys into it.
         assert!(adapter
             .additional_scan_dirs
             .contains(&".agents/skills".to_string()));
@@ -1383,24 +1380,20 @@ mod tests {
         assert!(!adapter.recursive_scan);
     }
 
-    /// DimAgent reads two user-level roots. The second target lets a preset
-    /// write into the shared one as well, without turning `dimagent` itself into
-    /// a mirror deployment.
+    /// The cross-agent standard root gets its own target so a preset can
+    /// deploy there, independent of any one agent that reads it.
     #[test]
-    fn dimagent_shared_targets_the_shared_agents_root() {
+    fn agents_shared_targets_the_standard_agents_root() {
         let adapter = default_tool_adapters()
             .into_iter()
-            .find(|adapter| adapter.key == "dimagent_shared")
-            .expect("dimagent_shared adapter should exist");
+            .find(|adapter| adapter.key == "agents_shared")
+            .expect("agents_shared adapter should exist");
 
-        assert_eq!(adapter.display_name, "DimAgent (shared)");
+        assert_eq!(adapter.display_name, "Agent Skills (shared)");
         assert_eq!(adapter.relative_skills_dir, ".agents/skills");
         assert_eq!(adapter.skills_dir(), ToolAdapter::home().join(".agents/skills"));
         assert_eq!(adapter.relative_detect_dir, ".agents");
-        // A DimAgent install counts even before `.agents` exists.
-        assert!(adapter
-            .additional_detect_dirs
-            .contains(&".dimcode".to_string()));
+        assert!(adapter.additional_detect_dirs.is_empty());
         assert!(adapter.additional_scan_dirs.is_empty());
         assert_eq!(adapter.project_relative_skills_dir(), ".agents/skills");
         assert_eq!(adapter.category, ToolCategory::Coding);

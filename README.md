@@ -160,6 +160,8 @@ The Backup page offers three levels: **disconnect this machine** (other devices 
 
 Claude Code · Codex · Grok Build (formerly Cursor) · GitHub Copilot · Gemini CLI · GitLab Duo · OpenCode · OpenClaw · Hermes Agent · OpenHands · Cline · Goose · Windsurf · Continue · Grok Build CLI · Antigravity · Qwen Code · ZCode · Crush · Kilo Code · Roo Code · Amp · Kiro CLI · Droid · TRAE IDE · Warp · Qoder · CodeBuddy · MiniMax Code · DimAgent
 
+A separate **Agent Skills (shared)** target covers the cross-agent `~/.agents/skills` root, so a preset can deploy there without naming the agent that happens to read it.
+
 **Settings** lists them all, leading with the ones detected on your machine. You can also add custom tools there and manage their skills the same way.
 
 ## Tech Stack
