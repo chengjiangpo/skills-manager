@@ -14,13 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Fork builds skip macOS: the APPLE_* signing/notarization secrets are
+        # not inherited from upstream. Windows is the slowest healthy build so
+        # far (~17 minutes); an hour still leaves real headroom.
         include:
-          - platform: macos-latest
-            target: aarch64-apple-darwin
-            label: macOS-arm64
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            label: macOS-x64
           - platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             label: Linux-x64
@@ -33,10 +30,6 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     name: Build (${{ matrix.label }})
-    # Apple's notary service can leave a submission "In Progress" indefinitely and
-    # `notarytool submit --wait` has no timeout of its own, so v1.29.0 burned the
-    # full 6-hour GitHub limit on both macOS legs. The slowest healthy build so far
-    # is Windows at ~17 minutes, so an hour caps a hang while leaving real headroom.
     timeout-minutes: 60
 
     steps:
@@ -125,7 +118,7 @@ jobs:
             echo ""
             echo "### 当前校验状态"
             echo ""
-            echo "- ✅ 跨平台构建通过（macOS Intel / macOS ARM / Windows x64 / Linux x64 / Linux ARM64）"
+            echo "- ✅ 构建通过（Windows x64 / Linux x64 / Linux ARM64）"
             echo "- ✅ TypeScript typecheck 通过"
             echo ""
             echo "---"
@@ -139,7 +132,7 @@ jobs:
             echo ""
             echo "### Current Verification"
             echo ""
-            echo "- ✅ Cross-platform build passed (macOS Intel / macOS ARM / Windows x64 / Linux x64 / Linux ARM64)"
+            echo "- ✅ Build passed (Windows x64 / Linux x64 / Linux ARM64)"
             echo "- ✅ TypeScript typecheck passed"
             echo ""
             echo "</details>"
@@ -195,31 +188,15 @@ jobs:
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Sign macOS bundles with the Developer ID Application certificate and
-          # notarize them with Apple, so a downloaded build opens without any
-          # Gatekeeper prompt. Signing alone is not enough: macOS 10.15+ blocks
-          # quarantined apps that carry no notarization ticket.
-          # APPLE_API_KEY_PATH comes from the previous step via $GITHUB_ENV, and is
-          # only set on macOS runners.
-          APPLE_CERTIFICATE: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_API_ISSUER: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_API_ISSUER || '' }}
-          APPLE_API_KEY: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_API_KEY || '' }}
         with:
           tagName: v__VERSION__
           releaseName: 'Skills Manager v__VERSION__'
           releaseBody: ${{ steps.changelog.outputs.body }}
-          # Publish only after every platform is verified. v1.29.0 shipped with
-          # Windows and Linux assets while both macOS legs were still notarizing,
-          # because assets go public the moment each leg finishes. tauri-action
-          # looks a draft up by listing releases, so concurrent matrix legs still
-          # converge on one draft rather than creating four.
+          # Every matrix leg uploads to the same draft release. tauri-action
+          # looks the draft up by listing releases, so concurrent legs converge
+          # on one draft rather than creating three.
           releaseDraft: true
           prerelease: false
-          updaterJsonKeepUniversal: true
           args: --target ${{ matrix.target }}
 
       - name: Verify macOS signature and notarization
@@ -390,9 +367,12 @@ jobs:
             --repo "${{ github.repository }}" \
             "$CLI_UPLOAD" --clobber
 
+  # Fork builds have no updater signing key, so there are no `.sig` files or
+  # `latest.json` to check. Re-enable this job together with
+  # `createUpdaterArtifacts` once TAURI_SIGNING_PRIVATE_KEY is configured.
   verify-updater-assets:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    if: false
     runs-on: ubuntu-latest
     name: Verify updater assets
     steps:
@@ -478,14 +458,14 @@ jobs:
           echo "Updater assets validation passed"
 
   publish-release:
-    needs: [build, verify-updater-assets]
+    needs: [build]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     name: Publish release
     steps:
-      # Every platform built, signed, notarized and verified by this point, so
-      # this is the step that actually makes the release visible to users.
-      - name: Publish the verified draft
+      # Every matrix leg finished by this point, so this makes the release
+      # visible to users.
+      - name: Publish the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

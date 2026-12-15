@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-15
+
+### Release Overview
+- DimAgent and the shared `.agents/skills` directory are now supported.
+
+### User-facing
+- **DimAgent is a built-in agent** — global skills deploy to `~/.dimcode/v2/skills`, and project skills to `<project>/.agents/skills`.
+- **Deploy to the shared Agent Skills root** — the new **Agent Skills (shared)** target writes to the cross-agent `~/.agents/skills` directory, so one preset can serve DimAgent and the other tools that read the standard root.
+
+### Developer & Governance
+- This fork build skips macOS signing/notarization and updater artifacts until the corresponding Actions secrets are configured.
+
 ## [1.45.0] - 2026-11-14
 
 ### Release Overview

@@ -5,6 +5,18 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.0.1] - 2026-12-15
+
+### 发布概览
+- 新增 DimAgent 支持，并支持部署到跨 Agent 通用的 `.agents/skills` 目录。
+
+### 用户可见更新
+- **DimAgent 成为内置 Agent** — 全局 Skill 部署到 `~/.dimcode/v2/skills`，项目级 Skill 部署到 `<project>/.agents/skills`。
+- **可部署到共享的 Agent Skills 目录** — 新增 **Agent Skills (shared)** 目标，写入跨 Agent 通用的 `~/.agents/skills`，同一个 Preset 可以同时服务 DimAgent 和其他读取该标准目录的工具。
+
+### 开发者与治理更新
+- 这个 fork 构建暂时跳过 macOS 签名/公证和 updater 产物，直到配置对应的 Actions secrets。
+
 ## [1.45.0] - 2026-11-14
 
 ### 发布概览
