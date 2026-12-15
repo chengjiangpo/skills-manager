@@ -1019,6 +1019,40 @@ pub fn default_tool_adapters() -> Vec<ToolAdapter> {
             recursive_scan: false,
             project_relative_skills_dir: None,
         },
+        ToolAdapter {
+            // DimAgent resolves its home as `$DIMCODE_HOME` or
+            // `$XDG_CONFIG_HOME/.dimcode/v2`, falling back to
+            // `~/.dimcode/v2` (`plugin/src/builtin/dimcode-home.ts` in the
+            // bundled CLI), and reads market/user skills from `skills` beneath
+            // that home -- `~/.dimcode/v2/skills` on default setups.
+            //
+            // It also reads the shared `~/.agents/skills` root (`DEFAULT_USER_DIR`
+            // in `skill-loader`), listed for discovery only so a deployment
+            // lands in DimAgent's own directory.
+            //
+            // Workspace skills come from `<project>/.agents/skills`
+            // (`DEFAULT_WORKSPACE_DIR`), not `.dimcode`, which only holds
+            // project-level provider/hook config. The project override keeps
+            // the fallback from writing into the versioned home path.
+            //
+            // Adapters resolve from the home directory and read no env vars,
+            // so a `DIMCODE_HOME`/`XDG_CONFIG_HOME` override needs a manual
+            // path in Settings, like GitLab Duo on Windows.
+            //
+            // Paths verified by reading the bundled runtime's skill loader,
+            // not the documentation.
+            key: "dimagent".into(),
+            display_name: "DimAgent".into(),
+            relative_skills_dir: ".dimcode/v2/skills".into(),
+            relative_detect_dir: ".dimcode".into(),
+            additional_detect_dirs: vec![],
+            additional_scan_dirs: vec![".agents/skills".into()],
+            override_skills_dir: None,
+            category: ToolCategory::Coding,
+            is_custom: false,
+            recursive_scan: false,
+            project_relative_skills_dir: Some(".agents/skills".into()),
+        },
     ]
 }
 
@@ -1288,6 +1322,34 @@ mod tests {
             .contains(&".agents/skills".to_string()));
         assert_eq!(adapter.category, ToolCategory::Coding);
         assert!(!adapter.is_custom);
+    }
+
+    #[test]
+    fn dimagent_deploys_to_its_versioned_home_and_discovers_the_shared_root() {
+        let adapter = default_tool_adapters()
+            .into_iter()
+            .find(|adapter| adapter.key == "dimagent")
+            .expect("dimagent adapter should exist");
+
+        assert_eq!(adapter.display_name, "DimAgent");
+        // The bundled skill loader reads `skills` under `<home>`, and `<home>`
+        // defaults to `~/.dimcode/v2`.
+        assert_eq!(adapter.relative_skills_dir, ".dimcode/v2/skills");
+        assert_eq!(adapter.relative_detect_dir, ".dimcode");
+        // Workspace skills live in the shared `.agents/skills` root, not the
+        // versioned home path the fallback would otherwise reuse.
+        assert_eq!(
+            adapter.project_relative_skills_dir.as_deref(),
+            Some(".agents/skills")
+        );
+        assert_eq!(adapter.project_relative_skills_dir(), ".agents/skills");
+        // Shared root: discovery only, never a deploy target.
+        assert!(adapter
+            .additional_scan_dirs
+            .contains(&".agents/skills".to_string()));
+        assert_eq!(adapter.category, ToolCategory::Coding);
+        assert!(!adapter.is_custom);
+        assert!(!adapter.recursive_scan);
     }
 
     #[test]
