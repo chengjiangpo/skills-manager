@@ -1188,7 +1188,7 @@ pub fn enabled_installed_adapters(
 #[cfg(test)]
 mod tests {
     use super::{
-        CustomToolDef, ToolCategory, all_tool_adapters, default_tool_adapters,
+        CustomToolDef, ToolAdapter, ToolCategory, all_tool_adapters, default_tool_adapters,
         find_adapter_with_store,
     };
     use crate::core::skill_store::SkillStore;
@@ -1335,6 +1335,10 @@ mod tests {
         // The bundled skill loader reads `skills` under `<home>`, and `<home>`
         // defaults to `~/.dimcode/v2`.
         assert_eq!(adapter.relative_skills_dir, ".dimcode/v2/skills");
+        assert_eq!(
+            adapter.skills_dir(),
+            ToolAdapter::home().join(".dimcode/v2/skills")
+        );
         assert_eq!(adapter.relative_detect_dir, ".dimcode");
         // Workspace skills live in the shared `.agents/skills` root, not the
         // versioned home path the fallback would otherwise reuse.
