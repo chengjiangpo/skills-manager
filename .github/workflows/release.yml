@@ -14,16 +14,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Fork builds skip macOS: the APPLE_* signing/notarization secrets are
-        # not inherited from upstream. Windows is the slowest healthy build so
-        # far (~17 minutes); an hour still leaves real headroom.
+        # Default release set: macOS (Apple Silicon + Intel) and Windows x64.
+        # Linux builds are intentionally not produced. macOS signing and
+        # notarization require the APPLE_* repository secrets.
         include:
-          - platform: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            label: Linux-x64
-          - platform: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            label: Linux-arm64
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            label: macOS-arm64
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            label: macOS-x64
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
             label: Windows-x64
@@ -120,7 +120,7 @@ jobs:
             echo ""
             echo "### 当前校验状态"
             echo ""
-            echo "- ✅ 构建通过（Windows x64 / Linux x64 / Linux ARM64）"
+            echo "- ✅ 构建通过（macOS arm64 / macOS x64 / Windows x64）"
             echo "- ✅ TypeScript typecheck 通过"
             echo ""
             echo "---"
@@ -134,7 +134,7 @@ jobs:
             echo ""
             echo "### Current Verification"
             echo ""
-            echo "- ✅ Build passed (Windows x64 / Linux x64 / Linux ARM64)"
+            echo "- ✅ Build passed (macOS arm64 / macOS x64 / Windows x64)"
             echo "- ✅ TypeScript typecheck passed"
             echo ""
             echo "</details>"
@@ -190,6 +190,14 @@ jobs:
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Sign macOS bundles with the Developer ID Application certificate and
+          # notarize them with Apple. APPLE_API_KEY_PATH comes from the previous
+          # step via $GITHUB_ENV and is only set on macOS runners.
+          APPLE_CERTIFICATE: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_API_ISSUER: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_API_KEY: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_API_KEY || '' }}
         with:
           tagName: v__VERSION__
           releaseName: 'Skills Manager v__VERSION__'
@@ -240,25 +248,8 @@ jobs:
           BUNDLE_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/macos"
           verify_bundle "built bundle" "$BUNDLE_DIR/skills-manager.app"
 
-          # The .app.tar.gz — not the .app or the .dmg — is what the in-app
-          # updater downloads and unpacks over the running install, so it is the
-          # artifact whose signature and stapled ticket actually decide whether
-          # an updated copy still launches. Verifying only the build directory
-          # would not catch an archive that lost either one.
-          TAR_PATH="$(find "$BUNDLE_DIR" -maxdepth 1 -name '*.app.tar.gz' | head -1)"
-          if [ -z "$TAR_PATH" ]; then
-            echo "No updater archive (*.app.tar.gz) was produced" >&2
-            exit 1
-          fi
-          EXTRACT_DIR="$(mktemp -d)"
-          tar -xzf "$TAR_PATH" -C "$EXTRACT_DIR"
-          EXTRACTED_APP="$(find "$EXTRACT_DIR" -maxdepth 1 -name '*.app' | head -1)"
-          if [ -z "$EXTRACTED_APP" ]; then
-            echo "No .app found inside $TAR_PATH" >&2
-            exit 1
-          fi
-          verify_bundle "updater archive ($(basename "$TAR_PATH"))" "$EXTRACTED_APP"
-          rm -rf "$EXTRACT_DIR"
+          # Updater archives are disabled with createUpdaterArtifacts: false,
+          # so the .app bundle and .dmg are the artifacts checked here.
 
           # `|| true`: with pipefail a missing dmg directory would abort the step
           # with a bare exit 1 and no diagnostic.
@@ -417,8 +408,7 @@ jobs:
           for cli_asset in \
             skills-manager-cli-macOS-arm64 \
             skills-manager-cli-macOS-x64 \
-            skills-manager-cli-Windows-x64.exe \
-            skills-manager-cli-Linux-x64; do
+            skills-manager-cli-Windows-x64.exe; do
             if ! echo "$asset_names" | grep -qx "$cli_asset"; then
               echo "Missing CLI release asset: ${cli_asset}" >&2
               fail=1
@@ -433,9 +423,9 @@ jobs:
             -H "Accept: application/octet-stream" \
             "https://api.github.com/repos/${REPO}/releases/assets/${asset_id}" -o /tmp/latest.json
 
-          # v1.29.0 published with no darwin entries at all because only Windows
-          # and Linux were asserted here, so every shipped platform is checked now.
-          for platform in darwin-aarch64 darwin-x86_64 windows-x86_64 linux-x86_64; do
+          # v1.29.0 published with no darwin entries at all because only some
+          # platforms were asserted here, so every shipped platform is checked.
+          for platform in darwin-aarch64 darwin-x86_64 windows-x86_64; do
             if ! jq -e --arg p "$platform" '.platforms[$p].signature and .platforms[$p].url' /tmp/latest.json >/dev/null; then
               echo "latest.json is missing a signed updater entry for ${platform}" >&2
               fail=1

@@ -15,7 +15,7 @@
 - **可部署到共享的 Agent Skills 目录** — 新增 **Agent Skills (shared)** 目标，写入跨 Agent 通用的 `~/.agents/skills`，同一个 Preset 可以同时服务 DimAgent 和其他读取该标准目录的工具。
 
 ### 开发者与治理更新
-- 这个 fork 构建暂时跳过 macOS 签名/公证和 updater 产物，直到配置对应的 Actions secrets。
+- 发布构建现在只覆盖 macOS（arm64/x64）和 Windows x64，不再生成 Linux 安装包。在配置签名 secrets 之前，updater 产物仍然关闭。
 
 ## [1.45.0] - 2026-11-14
 

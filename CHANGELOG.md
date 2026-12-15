@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the shared Agent Skills root** — the new **Agent Skills (shared)** target writes to the cross-agent `~/.agents/skills` directory, so one preset can serve DimAgent and the other tools that read the standard root.
 
 ### Developer & Governance
-- This fork build skips macOS signing/notarization and updater artifacts until the corresponding Actions secrets are configured.
+- Release builds now target macOS (arm64/x64) and Windows x64; Linux installers are no longer produced. Updater artifacts stay disabled until the signing secrets are configured.
 
 ## [1.45.0] - 2026-11-14
 
