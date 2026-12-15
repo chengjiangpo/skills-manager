@@ -12,10 +12,15 @@ describe("agentIcons", () => {
     expect(agentIconNeedsDarkInvert("dimagent")).toBe(false);
   });
 
+  it("maps the shared target to its generic icon", () => {
+    expect(hasAgentIcon("agents_shared")).toBe(true);
+    expect(getAgentIconSrc("agents_shared")).toBe(
+      "/agent-icons/agents_shared.svg"
+    );
+    expect(agentIconNeedsDarkInvert("agents_shared")).toBe(false);
+  });
+
   it("returns null for an agent without a bundled icon", () => {
-    // The shared `.agents/skills` target is not DimAgent, so it keeps the
-    // generic globe instead of borrowing DimAgent's mark.
-    expect(hasAgentIcon("agents_shared")).toBe(false);
     expect(hasAgentIcon("not-a-real-agent")).toBe(false);
     expect(getAgentIconSrc("not-a-real-agent")).toBeNull();
   });

@@ -1,5 +1,6 @@
 const AGENT_ICON_FILES: Record<string, string> = {
   adal: "adal.png",
+  agents_shared: "agents_shared.svg",
   amp: "amp.svg",
   antigravity: "antigravity.png",
   augment: "augment.svg",
