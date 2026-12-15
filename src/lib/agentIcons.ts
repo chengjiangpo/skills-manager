@@ -16,6 +16,7 @@ const AGENT_ICON_FILES: Record<string, string> = {
   deepagents: "deepagents.png",
   deepseek_harness: "deepseek_harness.svg",
   dimagent: "dimagent.png",
+  dimagent_shared: "dimagent.png",
   droid: "droid.svg",
   firebender: "firebender.svg",
   gemini_cli: "gemini_cli.svg",

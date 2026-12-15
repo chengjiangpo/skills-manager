@@ -6,10 +6,12 @@ import {
 } from "./agentIcons";
 
 describe("agentIcons", () => {
-  it("maps DimAgent to its bundled icon", () => {
-    expect(hasAgentIcon("dimagent")).toBe(true);
-    expect(getAgentIconSrc("dimagent")).toBe("/agent-icons/dimagent.png");
-    expect(agentIconNeedsDarkInvert("dimagent")).toBe(false);
+  it("maps both DimAgent targets to the bundled icon", () => {
+    for (const key of ["dimagent", "dimagent_shared"]) {
+      expect(hasAgentIcon(key)).toBe(true);
+      expect(getAgentIconSrc(key)).toBe("/agent-icons/dimagent.png");
+      expect(agentIconNeedsDarkInvert(key)).toBe(false);
+    }
   });
 
   it("returns null for an agent without a bundled icon", () => {

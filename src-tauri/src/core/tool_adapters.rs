@@ -1053,6 +1053,32 @@ pub fn default_tool_adapters() -> Vec<ToolAdapter> {
             recursive_scan: false,
             project_relative_skills_dir: Some(".agents/skills".into()),
         },
+        ToolAdapter {
+            // DimAgent's second user-level root is the shared `~/.agents/skills`
+            // directory (`DEFAULT_USER_DIR` in the bundled skill loader). This
+            // target exists so a preset can place a skill there too, alongside
+            // the `dimagent` target above; it uses the normal sync mode, so a
+            // symlink-mode install links the shared copy to the central library.
+            //
+            // It is a separate `(skill, tool)` target rather than a mirror of
+            // `dimagent`: removal, conflict checks and mode changes stay
+            // independent per directory. Any other agent reading `.agents/skills`
+            // (Cline, Warp, ...) shares the deployment through the usual
+            // shared-path handling.
+            key: "dimagent_shared".into(),
+            display_name: "DimAgent (shared)".into(),
+            relative_skills_dir: ".agents/skills".into(),
+            relative_detect_dir: ".agents".into(),
+            // DimAgent users have `.dimcode` even before `.agents` exists, and
+            // the shared target is useful to them either way.
+            additional_detect_dirs: vec![".dimcode".into()],
+            additional_scan_dirs: vec![],
+            override_skills_dir: None,
+            category: ToolCategory::Coding,
+            is_custom: false,
+            recursive_scan: false,
+            project_relative_skills_dir: Some(".agents/skills".into()),
+        },
     ]
 }
 
@@ -1347,10 +1373,36 @@ mod tests {
             Some(".agents/skills")
         );
         assert_eq!(adapter.project_relative_skills_dir(), ".agents/skills");
-        // Shared root: discovery only, never a deploy target.
+        // On this target the shared root is discovery only; the separate
+        // `dimagent_shared` target below is the one that deploys into it.
         assert!(adapter
             .additional_scan_dirs
             .contains(&".agents/skills".to_string()));
+        assert_eq!(adapter.category, ToolCategory::Coding);
+        assert!(!adapter.is_custom);
+        assert!(!adapter.recursive_scan);
+    }
+
+    /// DimAgent reads two user-level roots. The second target lets a preset
+    /// write into the shared one as well, without turning `dimagent` itself into
+    /// a mirror deployment.
+    #[test]
+    fn dimagent_shared_targets_the_shared_agents_root() {
+        let adapter = default_tool_adapters()
+            .into_iter()
+            .find(|adapter| adapter.key == "dimagent_shared")
+            .expect("dimagent_shared adapter should exist");
+
+        assert_eq!(adapter.display_name, "DimAgent (shared)");
+        assert_eq!(adapter.relative_skills_dir, ".agents/skills");
+        assert_eq!(adapter.skills_dir(), ToolAdapter::home().join(".agents/skills"));
+        assert_eq!(adapter.relative_detect_dir, ".agents");
+        // A DimAgent install counts even before `.agents` exists.
+        assert!(adapter
+            .additional_detect_dirs
+            .contains(&".dimcode".to_string()));
+        assert!(adapter.additional_scan_dirs.is_empty());
+        assert_eq!(adapter.project_relative_skills_dir(), ".agents/skills");
         assert_eq!(adapter.category, ToolCategory::Coding);
         assert!(!adapter.is_custom);
         assert!(!adapter.recursive_scan);
