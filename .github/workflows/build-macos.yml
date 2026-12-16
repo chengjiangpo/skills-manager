@@ -1,0 +1,99 @@
+name: Build macOS (unsigned)
+
+# Builds ad-hoc signed macOS bundles for personal use: no Apple Developer
+# account or APPLE_* repository secrets are required. Downloads are not
+# notarized, so Gatekeeper will block the first launch until the quarantine
+# attribute is removed (`xattr -cr /Applications/skills-manager.app`).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both targets are built on macos-latest; the Rust toolchain cross-compiles
+        # x86_64 from the arm64 runner. Drop a leg here if only one arch is needed.
+        include:
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            label: macOS-arm64
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            label: macOS-x64
+
+    runs-on: ${{ matrix.platform }}
+    name: Build (${{ matrix.label }})
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # tauri.conf.json sets bundle.macOS.signingIdentity to "-", which makes
+      # Tauri ad-hoc sign the .app instead of looking for a Developer ID
+      # certificate. No APPLE_* environment variables are passed on purpose.
+      - name: Build with Tauri (ad-hoc signed)
+        run: npx tauri build --target ${{ matrix.target }}
+
+      - name: Package artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.target }}"
+          LABEL="${{ matrix.label }}"
+          BUNDLE_DIR="src-tauri/target/${TARGET}/release/bundle"
+          APP="$BUNDLE_DIR/macos/skills-manager.app"
+          OUT="$RUNNER_TEMP/macos-artifacts"
+
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+          test -d "$APP"
+
+          echo "=== Signature info ($LABEL) ==="
+          codesign -dvvv "$APP" 2>&1
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          # ditto keeps symlinks, permissions and the code signature intact.
+          ditto -c -k --keepParent "$APP" "$OUT/skills-manager-${LABEL}.app.zip"
+
+          DMG_PATH="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -name '*.dmg' 2>/dev/null | head -1 || true)"
+          if [ -n "$DMG_PATH" ]; then
+            cp "$DMG_PATH" "$OUT/skills-manager-${LABEL}.dmg"
+          fi
+
+          CLI="src-tauri/target/${TARGET}/release/skills-manager-cli"
+          cp "$CLI" "$OUT/skills-manager-cli-${LABEL}"
+          chmod +x "$OUT/skills-manager-cli-${LABEL}"
+
+          ls -lh "$OUT"
+
+      - name: Upload macOS artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: skills-manager-${{ matrix.label }}
+          path: ${{ runner.temp }}/macos-artifacts/*
+          if-no-files-found: warn
