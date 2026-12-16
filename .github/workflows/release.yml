@@ -182,47 +182,13 @@ jobs:
           fi
           echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
-      # A fork's GITHUB_TOKEN is read-only until Settings -> Actions -> General
-      # -> Workflow permissions is switched to "Read and write permissions".
-      # Without that, tauri-action dies while creating the release with
-      # "Resource not accessible by integration" *after* the build succeeded.
-      # Probe first so a read-only token still produces installable artifacts.
-      - name: Check release permissions
-        id: perms
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          can_publish=$(gh api "repos/${{ github.repository }}" --jq '.permissions.push // false' || echo false)
-          echo "can_publish=${can_publish}" >> "$GITHUB_OUTPUT"
-          if [ "$can_publish" != "true" ]; then
-            echo "::warning::GITHUB_TOKEN cannot create releases. Enable Settings -> Actions -> General -> Workflow permissions -> Read and write permissions to publish. Installers are still uploaded as workflow artifacts."
-          fi
-
+      # Plain `tauri build` on purpose: tauri-action's own release upload was
+      # what returned "Resource not accessible by integration" on fork tags,
+      # which killed an otherwise successful build. Building and publishing are
+      # now separate steps, so a publishing hiccup can no longer lose the
+      # installers (they are uploaded as artifacts below).
       - name: Build with Tauri
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Sign macOS bundles with the Developer ID Application certificate and
-          # notarize them with Apple. APPLE_API_KEY_PATH comes from the previous
-          # step via $GITHUB_ENV and is only set on macOS runners.
-          APPLE_CERTIFICATE: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_API_ISSUER: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_API_ISSUER || '' }}
-          APPLE_API_KEY: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_API_KEY || '' }}
-        with:
-          # Empty tagName makes tauri-action build only: no release API calls.
-          # Also empty for workflow_dispatch runs, where ref_name is a branch.
-          tagName: ${{ github.ref_type == 'tag' && steps.perms.outputs.can_publish == 'true' && github.ref_name || '' }}
-          releaseName: 'Skills Manager v__VERSION__'
-          releaseBody: ${{ steps.changelog.outputs.body }}
-          # Every matrix leg uploads to the same draft release. tauri-action
-          # looks the draft up by listing releases, so concurrent legs converge
-          # on one draft rather than creating three.
-          releaseDraft: true
-          prerelease: false
-          args: --target ${{ matrix.target }}
+        run: npx tauri build --target ${{ matrix.target }}
 
       # Keeps the installers downloadable straight from the run. Uploading them
       # to a release also needs contents: write on the GITHUB_TOKEN; on a fork
@@ -371,13 +337,21 @@ jobs:
           # after notarization succeeds. The release gate is therefore the
           # verified Developer ID signature plus Apple's explicit Accepted status.
 
-      - name: Upload CLI binary to draft release
-        if: startsWith(github.ref, 'refs/tags/') && steps.perms.outputs.can_publish == 'true'
+      # Publishing is deliberately best-effort: the installers are already on
+      # the run as artifacts, so a permission problem with GITHUB_TOKEN must not
+      # turn a good build red (that is what used to happen with tauri-action).
+      # The token still needs contents: write, i.e. Settings -> Actions ->
+      # General -> Workflow permissions -> Read and write permissions.
+      - name: Publish assets to draft release
+        if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          RELEASE_BODY: ${{ steps.changelog.outputs.body }}
         run: |
           set -euo pipefail
+          REPO="${{ github.repository }}"
           if [[ "${{ matrix.platform }}" == "windows-latest" ]]; then
             CLI_PATH="src-tauri/target/${{ matrix.target }}/release/skills-manager-cli.exe"
             CLI_ASSET="skills-manager-cli-${{ matrix.label }}.exe"
@@ -387,9 +361,29 @@ jobs:
           fi
           CLI_UPLOAD="$RUNNER_TEMP/$CLI_ASSET"
           cp "$CLI_PATH" "$CLI_UPLOAD"
-          gh release upload "${{ github.ref_name }}" \
-            --repo "${{ github.repository }}" \
-            "$CLI_UPLOAD" --clobber
+
+          # A missing draft is the normal case on the first tag; every matrix
+          # leg then converges on the same draft instead of failing.
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            printf '%s' "$RELEASE_BODY" > "$RUNNER_TEMP/release-notes.md"
+            if ! gh release create "$TAG" --repo "$REPO" --draft \
+                 --title "Skills Manager $TAG" \
+                 --notes-file "$RUNNER_TEMP/release-notes.md"; then
+              echo "::warning::Could not create the draft release. Give GITHUB_TOKEN write access (Settings -> Actions -> General -> Workflow permissions -> Read and write permissions) and re-run; the installers remain downloadable as workflow artifacts."
+              exit 0
+            fi
+          fi
+
+          BUNDLE_DIR="src-tauri/target/${{ matrix.target }}/release/bundle"
+          shopt -s nullglob
+          ASSETS=()
+          for f in "$BUNDLE_DIR"/msi/*.msi "$BUNDLE_DIR"/nsis/*.exe; do
+            ASSETS+=("$f")
+          done
+          ASSETS+=("$CLI_UPLOAD")
+          if ! gh release upload "$TAG" --repo "$REPO" --clobber "${ASSETS[@]}"; then
+            echo "::warning::Could not upload release assets; the installers remain downloadable as workflow artifacts."
+          fi
 
   # Fork builds have no updater signing key, so there are no `.sig` files or
   # `latest.json` to check. Re-enable this job together with
