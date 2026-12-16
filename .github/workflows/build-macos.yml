@@ -9,9 +9,15 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release tag to attach macOS assets to (e.g. v2.0.1). Leave empty to only upload Actions artifacts.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-macos:
@@ -92,6 +98,38 @@ jobs:
           chmod +x "$OUT/skills-manager-cli-${LABEL}"
 
           ls -lh "$OUT"
+
+      # On a v* tag, attach the bundles to the GitHub Release so they show up
+      # on the release page next to the Windows installers. release.yml creates
+      # the release only after its Windows build finishes, so wait for it when
+      # the macOS job finishes first.
+      - name: Attach artifacts to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -uo pipefail
+          REPO="${{ github.repository }}"
+          OUT="$RUNNER_TEMP/macos-artifacts"
+
+          found=0
+          for i in $(seq 1 80); do
+            if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+              found=1
+              break
+            fi
+            sleep 15
+          done
+          if [ "$found" -ne 1 ]; then
+            echo "::warning::Release $TAG not found after 20 minutes; macOS bundles remain downloadable as workflow artifacts."
+            exit 0
+          fi
+
+          if ! gh release upload "$TAG" --repo "$REPO" --clobber "$OUT"/*; then
+            echo "::warning::Could not upload macOS assets to release $TAG; they remain downloadable as workflow artifacts."
+          fi
 
       - name: Upload macOS artifacts
         if: always()
