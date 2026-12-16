@@ -5,6 +5,9 @@ name: Build macOS (unsigned)
 # notarized, so Gatekeeper will block the first launch until the quarantine
 # attribute is removed (`xattr -cr /Applications/skills-manager.app`).
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 permissions:
