@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-16
+
+### Release Overview
+- macOS (Apple Silicon and Intel) builds are now published unsigned for personal use.
+
+### User-facing
+- **macOS downloads** — Release pages now include `skills-manager-macOS-arm64` and `skills-manager-macOS-x64` bundles (`.app.zip` and `.dmg`) alongside the Windows installers. These builds are ad-hoc signed and not notarized; before the first launch remove the quarantine attribute (`xattr -cr /Applications/skills-manager.app`) or right-click → Open.
+
+### Developer & Governance
+- Added `.github/workflows/build-macos.yml`: on `v*` tags (or manual dispatch) it builds both macOS targets on `macos-latest`, ad-hoc signs them via `bundle.macOS.signingIdentity: "-"`, uploads the bundles as workflow artifacts, and attaches them to the GitHub Release.
+- Manual runs can pass `release_tag` to attach the macOS bundles to an existing release. No Apple Developer secrets are required.
 ## [2.0.1] - 2026-12-15
 
 ### Release Overview

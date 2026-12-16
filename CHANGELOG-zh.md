@@ -5,6 +5,17 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.0.2] - 2026-12-16
+
+### 发布概览
+- 新增 macOS（Apple Silicon / Intel）不签名构建并发布，供个人自用。
+
+### 用户可见更新
+- **macOS 下载** — Release 页面现在提供 `skills-manager-macOS-arm64` 和 `skills-manager-macOS-x64` 安装包（`.app.zip` 与 `.dmg`）。这些包使用 ad-hoc 签名、未经公证；首次打开前请移除隔离属性（`xattr -cr /Applications/skills-manager.app`）或右键 → 打开。
+
+### 开发者与治理更新
+- 新增 `.github/workflows/build-macos.yml`：推送 `v*` tag（或手动触发）时在 `macos-latest` 上构建两个 macOS 架构，通过 `bundle.macOS.signingIdentity: "-"` 做 ad-hoc 签名，上传为 workflow artifact，并附加到对应的 GitHub Release。
+- 手动触发时可填写 `release_tag` 把 macOS 安装包补传到已有 Release。无需任何 Apple Developer secrets。
 ## [2.0.1] - 2026-12-15
 
 ### 发布概览
