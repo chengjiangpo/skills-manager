@@ -14,16 +14,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Default release set: macOS (Apple Silicon + Intel) and Windows x64.
-        # Linux builds are intentionally not produced. macOS signing and
-        # notarization require the APPLE_* repository secrets.
+        # This fork builds Windows x64 only. The upstream macOS legs require the
+        # APPLE_* repository secrets; without them "Prepare macOS signing
+        # credentials" fails by design, and because publish-release needs every
+        # build leg to pass, the release would never be published from a fork.
+        # Re-add the macOS entries together with those secrets if needed.
         include:
-          - platform: macos-latest
-            target: aarch64-apple-darwin
-            label: macOS-arm64
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            label: macOS-x64
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
             label: Windows-x64
@@ -186,6 +182,23 @@ jobs:
           fi
           echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
+      # A fork's GITHUB_TOKEN is read-only until Settings -> Actions -> General
+      # -> Workflow permissions is switched to "Read and write permissions".
+      # Without that, tauri-action dies while creating the release with
+      # "Resource not accessible by integration" *after* the build succeeded.
+      # Probe first so a read-only token still produces installable artifacts.
+      - name: Check release permissions
+        id: perms
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          can_publish=$(gh api "repos/${{ github.repository }}" --jq '.permissions.push // false' || echo false)
+          echo "can_publish=${can_publish}" >> "$GITHUB_OUTPUT"
+          if [ "$can_publish" != "true" ]; then
+            echo "::warning::GITHUB_TOKEN cannot create releases. Enable Settings -> Actions -> General -> Workflow permissions -> Read and write permissions to publish. Installers are still uploaded as workflow artifacts."
+          fi
+
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
@@ -199,7 +212,9 @@ jobs:
           APPLE_API_ISSUER: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_API_ISSUER || '' }}
           APPLE_API_KEY: ${{ startsWith(matrix.platform, 'macos') && secrets.APPLE_API_KEY || '' }}
         with:
-          tagName: v__VERSION__
+          # Empty tagName makes tauri-action build only: no release API calls.
+          # Also empty for workflow_dispatch runs, where ref_name is a branch.
+          tagName: ${{ github.ref_type == 'tag' && steps.perms.outputs.can_publish == 'true' && github.ref_name || '' }}
           releaseName: 'Skills Manager v__VERSION__'
           releaseBody: ${{ steps.changelog.outputs.body }}
           # Every matrix leg uploads to the same draft release. tauri-action
@@ -208,6 +223,22 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: --target ${{ matrix.target }}
+
+      # Keeps the installers downloadable straight from the run. Uploading them
+      # to a release also needs contents: write on the GITHUB_TOKEN; on a fork
+      # that permission is often still read-only (Settings -> Actions ->
+      # General -> Workflow permissions), which is exactly what made the Windows
+      # leg fail with "Resource not accessible by integration".
+      - name: Upload Windows bundles
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: skills-manager-${{ matrix.label }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            src-tauri/target/${{ matrix.target }}/release/skills-manager-cli*
+          if-no-files-found: warn
 
       - name: Verify macOS signature and notarization
         if: startsWith(matrix.platform, 'macos')
@@ -341,7 +372,7 @@ jobs:
           # verified Developer ID signature plus Apple's explicit Accepted status.
 
       - name: Upload CLI binary to draft release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && steps.perms.outputs.can_publish == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -462,10 +493,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release edit "${{ github.ref_name }}" \
-            --repo "${{ github.repository }}" \
-            --draft=false
-          echo "Published ${{ github.ref_name }}"
+          REPO="${{ github.repository }}"
+          TAG="${{ github.ref_name }}"
+          # A read-only GITHUB_TOKEN never created the draft (see the build
+          # job's permission probe), so there is nothing to publish; the
+          # installers live on the workflow run's artifacts instead.
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "::warning::No draft release for ${TAG}. Enable Settings -> Actions -> General -> Workflow permissions -> Read and write permissions to publish releases; installers are available as workflow artifacts."
+            exit 0
+          fi
+          gh release edit "$TAG" --repo "$REPO" --draft=false
+          echo "Published ${TAG}"
 
       # skillsmanager.dev reads the version and download links from the GitHub
       # API behind an hourly ISR cache, so a low-traffic page can advertise the
