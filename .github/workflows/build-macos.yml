@@ -21,14 +21,12 @@ permissions:
 
 jobs:
   build-macos:
-    # Both architectures are built in one job on purpose: GitHub-hosted macOS
-    # runners are capacity constrained, and the job is cancelled after ~15
-    # minutes without ever starting when no runner is free. The arm64
-    # `macos-latest` pool repeatedly failed to hand out a runner for this repo,
-    # so use the Intel runner instead and cross-compile arm64 with the Rust
-    # target installed below.
+    # Apple Silicon (M-series) only. The arm64 `macos-latest` pool repeatedly
+    # failed to hand out a runner for this repo (jobs cancelled after ~15
+    # minutes without ever starting), so build on the Intel runner instead and
+    # cross-compile arm64 with the Rust target installed below.
     runs-on: macos-15-intel
-    name: Build (macOS arm64 + x64)
+    name: Build (macOS arm64)
     timeout-minutes: 90
 
     steps:
@@ -44,7 +42,7 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
 
       - name: Cache Rust dependencies
         uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
@@ -62,7 +60,6 @@ jobs:
         run: |
           set -euo pipefail
           npx tauri build --target aarch64-apple-darwin
-          npx tauri build --target x86_64-apple-darwin
 
       - name: Package artifacts
         shell: bash
@@ -99,7 +96,6 @@ jobs:
           }
 
           package_target aarch64-apple-darwin macOS-arm64
-          package_target x86_64-apple-darwin macOS-x64
 
           ls -lh "$OUT"
 
@@ -139,6 +135,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: skills-manager-macOS
+          name: skills-manager-macOS-arm64
           path: ${{ runner.temp }}/macos-artifacts/*
           if-no-files-found: warn
