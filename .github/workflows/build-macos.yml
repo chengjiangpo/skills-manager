@@ -23,10 +23,11 @@ jobs:
   build-macos:
     # Both architectures are built in one job on purpose: GitHub-hosted macOS
     # runners are capacity constrained, and the job is cancelled after ~15
-    # minutes without ever starting when no runner is free. One job needs a
-    # single runner slot instead of two, and cross-compiling x86_64 from the
-    # arm64 runner works with the Rust target installed below.
-    runs-on: macos-latest
+    # minutes without ever starting when no runner is free. The arm64
+    # `macos-latest` pool repeatedly failed to hand out a runner for this repo,
+    # so use the Intel runner instead and cross-compile arm64 with the Rust
+    # target installed below.
+    runs-on: macos-15-intel
     name: Build (macOS arm64 + x64)
     timeout-minutes: 90
 
