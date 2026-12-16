@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing release tag to attach macOS assets to (e.g. v2.0.1). Leave empty to only upload Actions artifacts.'
+        description: 'Existing release tag to attach macOS assets to (e.g. v2.0.2). Leave empty to only upload Actions artifacts.'
         required: false
         default: ''
         type: string
@@ -21,22 +21,14 @@ permissions:
 
 jobs:
   build-macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        # Both targets are built on macos-latest; the Rust toolchain cross-compiles
-        # x86_64 from the arm64 runner. Drop a leg here if only one arch is needed.
-        include:
-          - platform: macos-latest
-            target: aarch64-apple-darwin
-            label: macOS-arm64
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            label: macOS-x64
-
-    runs-on: ${{ matrix.platform }}
-    name: Build (${{ matrix.label }})
-    timeout-minutes: 60
+    # Both architectures are built in one job on purpose: GitHub-hosted macOS
+    # runners are capacity constrained, and the job is cancelled after ~15
+    # minutes without ever starting when no runner is free. One job needs a
+    # single runner slot instead of two, and cross-compiling x86_64 from the
+    # arm64 runner works with the Rust target installed below.
+    runs-on: macos-latest
+    name: Build (macOS arm64 + x64)
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
@@ -51,7 +43,7 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Cache Rust dependencies
         uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
@@ -65,37 +57,48 @@ jobs:
       # Tauri ad-hoc sign the .app instead of looking for a Developer ID
       # certificate. No APPLE_* environment variables are passed on purpose.
       - name: Build with Tauri (ad-hoc signed)
-        run: npx tauri build --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx tauri build --target aarch64-apple-darwin
+          npx tauri build --target x86_64-apple-darwin
 
       - name: Package artifacts
         shell: bash
         run: |
           set -euo pipefail
-          TARGET="${{ matrix.target }}"
-          LABEL="${{ matrix.label }}"
-          BUNDLE_DIR="src-tauri/target/${TARGET}/release/bundle"
-          APP="$BUNDLE_DIR/macos/skills-manager.app"
           OUT="$RUNNER_TEMP/macos-artifacts"
-
           rm -rf "$OUT"
           mkdir -p "$OUT"
-          test -d "$APP"
 
-          echo "=== Signature info ($LABEL) ==="
-          codesign -dvvv "$APP" 2>&1
-          codesign --verify --deep --strict --verbose=2 "$APP"
+          package_target() {
+            local TARGET="$1"
+            local LABEL="$2"
+            local BUNDLE_DIR="src-tauri/target/${TARGET}/release/bundle"
+            local APP="$BUNDLE_DIR/macos/skills-manager.app"
+            local CLI="src-tauri/target/${TARGET}/release/skills-manager-cli"
 
-          # ditto keeps symlinks, permissions and the code signature intact.
-          ditto -c -k --keepParent "$APP" "$OUT/skills-manager-${LABEL}.app.zip"
+            test -d "$APP"
 
-          DMG_PATH="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -name '*.dmg' 2>/dev/null | head -1 || true)"
-          if [ -n "$DMG_PATH" ]; then
-            cp "$DMG_PATH" "$OUT/skills-manager-${LABEL}.dmg"
-          fi
+            echo "=== Signature info ($LABEL) ==="
+            codesign -dvvv "$APP" 2>&1
+            codesign --verify --deep --strict --verbose=2 "$APP"
 
-          CLI="src-tauri/target/${TARGET}/release/skills-manager-cli"
-          cp "$CLI" "$OUT/skills-manager-cli-${LABEL}"
-          chmod +x "$OUT/skills-manager-cli-${LABEL}"
+            # ditto keeps symlinks, permissions and the code signature intact.
+            ditto -c -k --keepParent "$APP" "$OUT/skills-manager-${LABEL}.app.zip"
+
+            local DMG_PATH
+            DMG_PATH="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -name '*.dmg' 2>/dev/null | head -1 || true)"
+            if [ -n "$DMG_PATH" ]; then
+              cp "$DMG_PATH" "$OUT/skills-manager-${LABEL}.dmg"
+            fi
+
+            cp "$CLI" "$OUT/skills-manager-cli-${LABEL}"
+            chmod +x "$OUT/skills-manager-cli-${LABEL}"
+          }
+
+          package_target aarch64-apple-darwin macOS-arm64
+          package_target x86_64-apple-darwin macOS-x64
 
           ls -lh "$OUT"
 
@@ -135,6 +138,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: skills-manager-${{ matrix.label }}
+          name: skills-manager-macOS
           path: ${{ runner.temp }}/macos-artifacts/*
           if-no-files-found: warn
